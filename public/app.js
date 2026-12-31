@@ -81,7 +81,7 @@ async function sync() {
     const submitted = code.value,
       write = base && submitted !== base.text;
     const next = await send(
-      write ? { rev: base.rev, text: submitted } : { op: "get" },
+      write ? { op: "write", rev: base.rev, text: submitted } : { op: "get" },
     );
     if (
       next.conflict ||
@@ -152,3 +152,41 @@ setInterval(
   cloud ? 3000 : 800,
 );
 addEventListener("focus", sync);
+if (cloud && (await (await fetch("./api")).json()).features === "revisions") {
+  const panel = document.createElement("article");
+  panel.innerHTML =
+    '<h2>Shared revisions</h2><p id="presence"></p><button id="versions">Load history</button><div id="shared"></div>';
+  $("app").append(panel);
+  const events = new EventSource("./events/" + room);
+  events.addEventListener(
+    "presence",
+    (e) => ($("presence").textContent = "Connected tabs: " + e.data),
+  );
+  events.onmessage = () => {
+    if (base && code.value === base.text && !document.hidden) sync();
+  };
+  events.onerror = () => {
+    $("presence").textContent = "Reconnecting · polling remains active";
+  };
+  $("versions").onclick = async () => {
+    const rows = await post(room, { op: "history" });
+    $("shared").replaceChildren();
+    if (!rows.length)
+      $("shared").textContent = "Edit a line to create the first revision.";
+    for (const r of rows)
+      item(
+        "shared",
+        "r" + r.rev + " · " + new Date(r.time).toLocaleTimeString(),
+        {
+          Restore: () => {
+            if (!base || other || busy || code.value !== base.text)
+              return show("Sync or resolve local changes first.");
+            backup();
+            code.value = r.text;
+            code.oninput();
+            sync();
+          },
+        },
+      );
+  };
+}
